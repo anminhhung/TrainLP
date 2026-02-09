@@ -29,6 +29,7 @@ def test_model_initialization():
     config = Config()
     model = ResTranOCR(
         num_classes=config.NUM_CLASSES,
+        embedding_dim=config.EMBEDDING_DIM,
         transformer_heads=config.TRANSFORMER_HEADS,
         transformer_layers=config.TRANSFORMER_LAYERS,
         transformer_ff_dim=config.TRANSFORMER_FF_DIM,
@@ -115,6 +116,7 @@ def test_device_compatibility():
         config = Config()
         model = ResTranOCR(
             num_classes=config.NUM_CLASSES,
+            embedding_dim=config.EMBEDDING_DIM,
             transformer_heads=config.TRANSFORMER_HEADS,
             transformer_layers=config.TRANSFORMER_LAYERS,
             transformer_ff_dim=config.TRANSFORMER_FF_DIM,

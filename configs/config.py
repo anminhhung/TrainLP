@@ -38,6 +38,7 @@ class Config:
     USE_CUDNN_BENCHMARK: bool = False
     
     # ResTranOCR model hyperparameters (Phase 1: Larger Transformer)
+    EMBEDDING_DIM: int = 768         # Must be divisible by TRANSFORMER_HEADS (768 ÷ 12 = 64 per head)
     TRANSFORMER_HEADS: int = 12      # Increased from 8 to 12
     TRANSFORMER_LAYERS: int = 6      # Increased from 3 to 6
     TRANSFORMER_FF_DIM: int = 2048

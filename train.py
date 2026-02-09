@@ -225,6 +225,7 @@ def main():
     # Initialize ResTranOCR model with STN
     model = ResTranOCR(
         num_classes=config.NUM_CLASSES,
+        embedding_dim=config.EMBEDDING_DIM,
         transformer_heads=config.TRANSFORMER_HEADS,
         transformer_layers=config.TRANSFORMER_LAYERS,
         transformer_ff_dim=config.TRANSFORMER_FF_DIM,
