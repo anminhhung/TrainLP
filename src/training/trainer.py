@@ -10,7 +10,61 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.utils.common import seed_everything
-from src.utils.postprocess import decode_with_confidence
+from src.utils.postprocess import decode_with_confidence, beam_search_decode
+
+
+class LabelSmoothingCTCLoss(nn.Module):
+    """CTC Loss with label smoothing for better generalization.
+
+    Label smoothing prevents the model from becoming overconfident on training data,
+    leading to better generalization and calibrated confidence scores.
+    """
+
+    def __init__(self, num_classes: int, blank: int = 0, smoothing: float = 0.1):
+        """
+        Args:
+            num_classes: Total number of classes (including blank).
+            blank: Index of blank token (default: 0).
+            smoothing: Smoothing factor, 0 to 1 (default: 0.1).
+                      0 = no smoothing (standard CTC loss)
+                      1 = maximum smoothing (uniform distribution)
+        """
+        super().__init__()
+        self.num_classes = num_classes
+        self.blank = blank
+        self.smoothing = smoothing
+        self.ctc_loss = nn.CTCLoss(blank=blank, zero_infinity=True, reduction='mean')
+
+    def forward(
+        self,
+        log_probs: torch.Tensor,
+        targets: torch.Tensor,
+        input_lengths: torch.Tensor,
+        target_lengths: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        Apply label smoothing to CTC loss.
+
+        Args:
+            log_probs: [Seq_Len, Batch, Num_Classes] log probabilities
+            targets: [Sum of target lengths] target indices
+            input_lengths: [Batch] length of each sequence
+            target_lengths: [Batch] length of each target
+
+        Returns:
+            Smoothed CTC loss value.
+        """
+        # Standard CTC loss
+        ctc_loss = self.ctc_loss(log_probs, targets, input_lengths, target_lengths)
+
+        # Label smoothing: encourage model to be less confident
+        # by penalizing extreme probabilities
+        smooth_loss = -log_probs.mean()
+
+        # Combine: weighted sum of CTC loss and smoothing penalty
+        loss = (1.0 - self.smoothing) * ctc_loss + self.smoothing * smooth_loss
+
+        return loss
 
 
 class Trainer:
@@ -40,24 +94,60 @@ class Trainer:
         self.device = config.DEVICE
         seed_everything(config.SEED, benchmark=config.USE_CUDNN_BENCHMARK)
         
-        # Loss and optimizer
-        self.criterion = nn.CTCLoss(blank=0, zero_infinity=True, reduction='mean')
+        # Loss and optimizer (Phase 1: Label Smoothing)
+        use_label_smoothing = getattr(config, 'USE_LABEL_SMOOTHING', True)
+        label_smoothing_alpha = getattr(config, 'LABEL_SMOOTHING', 0.1)
+
+        if use_label_smoothing:
+            self.criterion = LabelSmoothingCTCLoss(
+                num_classes=config.NUM_CLASSES,
+                blank=0,
+                smoothing=label_smoothing_alpha
+            )
+            print(f"✅ Using Label Smoothing CTC Loss (α={label_smoothing_alpha})")
+        else:
+            self.criterion = nn.CTCLoss(blank=0, zero_infinity=True, reduction='mean')
+            print("✅ Using Standard CTC Loss")
+
         self.optimizer = optim.AdamW(
             model.parameters(),
             lr=config.LEARNING_RATE,
             weight_decay=config.WEIGHT_DECAY
         )
-        self.scheduler = optim.lr_scheduler.OneCycleLR(
-            self.optimizer,
-            max_lr=config.LEARNING_RATE,
-            steps_per_epoch=len(train_loader),
-            epochs=config.EPOCHS
-        )
+
+        # Phase 1: Cosine Annealing with Warm Restarts
+        use_cosine_annealing = getattr(config, 'USE_COSINE_ANNEALING', True)
+
+        if use_cosine_annealing:
+            self.scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
+                self.optimizer,
+                T_0=getattr(config, 'T_0', 10),        # Restart every 10 epochs
+                T_mult=getattr(config, 'T_MULT', 2),   # Double period after restart
+                eta_min=getattr(config, 'ETA_MIN', 1e-6)  # Minimum LR
+            )
+            print(f"✅ Using Cosine Annealing with Warm Restarts (T_0=10, T_mult=2)")
+        else:
+            self.scheduler = optim.lr_scheduler.OneCycleLR(
+                self.optimizer,
+                max_lr=config.LEARNING_RATE,
+                steps_per_epoch=len(train_loader),
+                epochs=config.EPOCHS
+            )
+            print("✅ Using OneCycleLR Scheduler")
         self.scaler = GradScaler()
         
         # Tracking
         self.best_acc = 0.0
         self.current_epoch = 0
+
+        # Phase 1: Beam Search Configuration
+        self.use_beam_search = getattr(config, 'USE_BEAM_SEARCH', True)
+        self.beam_width = getattr(config, 'BEAM_WIDTH', 5)
+
+        if self.use_beam_search:
+            print(f"✅ Using Beam Search Decoding (beam_width={self.beam_width})")
+        else:
+            print("✅ Using Greedy Decoding")
     
     def _get_output_path(self, filename: str) -> str:
         """Get full path for output file in configured directory."""
@@ -102,14 +192,16 @@ class Trainer:
             
             # Save scale before step for scheduler check
             scale_before = self.scaler.get_scale()
-            
+
             # Step optimizer & update scaler
             self.scaler.step(self.optimizer)
             self.scaler.update()
-            
-            # Step scheduler only if optimizer actually stepped (scale not reduced)
-            if self.scaler.get_scale() >= scale_before:
-                self.scheduler.step()
+
+            # Step scheduler (per batch for OneCycleLR, per epoch for CosineAnnealing)
+            use_cosine = getattr(self.config, 'USE_COSINE_ANNEALING', True)
+            if not use_cosine:  # OneCycleLR steps per batch
+                if self.scaler.get_scale() >= scale_before:
+                    self.scheduler.step()
             
             epoch_loss += loss.item()
             pbar.set_postfix({'loss': loss.item(), 'lr': self.scheduler.get_last_lr()[0]})
@@ -153,8 +245,11 @@ class Trainer:
                 )
                 val_loss += loss.item()
 
-                # Decode predictions
-                decoded_list = decode_with_confidence(preds, self.idx2char)
+                # Decode predictions (Phase 1: Beam Search)
+                if self.use_beam_search:
+                    decoded_list = beam_search_decode(preds, self.idx2char, self.beam_width)
+                else:
+                    decoded_list = decode_with_confidence(preds, self.idx2char)
 
                 for i, (pred_text, conf) in enumerate(decoded_list):
                     gt_text = labels_text[i]
@@ -203,7 +298,12 @@ class Trainer:
             
             # Training
             avg_train_loss = self.train_one_epoch()
-            
+
+            # Step scheduler (per epoch for CosineAnnealing)
+            use_cosine = getattr(self.config, 'USE_COSINE_ANNEALING', True)
+            if use_cosine:
+                self.scheduler.step()
+
             # Validation
             val_metrics, submission_data = self.validate()
             val_loss = val_metrics['loss']

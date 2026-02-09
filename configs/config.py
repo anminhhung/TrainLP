@@ -37,14 +37,29 @@ class Config:
     SPLIT_RATIO: float = 0.7  # 70% train, 30% validation
     USE_CUDNN_BENCHMARK: bool = False
     
-    # ResTranOCR model hyperparameters
-    TRANSFORMER_HEADS: int = 8
-    TRANSFORMER_LAYERS: int = 3
+    # ResTranOCR model hyperparameters (Phase 1: Larger Transformer)
+    TRANSFORMER_HEADS: int = 12      # Increased from 8 to 12
+    TRANSFORMER_LAYERS: int = 6      # Increased from 3 to 6
     TRANSFORMER_FF_DIM: int = 2048
     TRANSFORMER_DROPOUT: float = 0.1
     
     DEVICE: torch.device = field(default_factory=lambda: torch.device('cuda' if torch.cuda.is_available() else 'cpu'))
     OUTPUT_DIR: str = "results"
+
+    # Phase 1 Improvements
+    # 1. Label Smoothing
+    USE_LABEL_SMOOTHING: bool = True
+    LABEL_SMOOTHING: float = 0.1  # Smoothing factor (0 to 1)
+
+    # 2. Beam Search Decoding
+    USE_BEAM_SEARCH: bool = True
+    BEAM_WIDTH: int = 5  # Number of beams to maintain
+
+    # 3. Cosine Annealing Scheduler
+    USE_COSINE_ANNEALING: bool = True
+    T_0: int = 10        # Restart every 10 epochs
+    T_MULT: int = 2      # Double period after each restart
+    ETA_MIN: float = 1e-6  # Minimum learning rate
     
     # Derived attributes (computed in __post_init__)
     CHAR2IDX: Dict[str, int] = field(default_factory=dict, init=False)
