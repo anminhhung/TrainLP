@@ -158,22 +158,16 @@ class MultiFrameDataset(Dataset):
 
         # 2. Create new split if needed
         if not val_tracks:
-            print("⚠️ Creating new split (Taking Val only from Scenario-B)...")
-            
-            # Filter Scenario-B tracks
-            scenario_b_tracks = [t for t in all_tracks if "Scenario-B" in t]
-            
-            if not scenario_b_tracks:
-                print("⚠️ Warning: No 'Scenario-B' folder found. Using random from all.")
-                scenario_b_tracks = all_tracks
-            
-            # Val size = (1 - split_ratio) * total_scenario_b
-            val_size = max(1, int(len(scenario_b_tracks) * (1 - split_ratio)))
-            
-            # Shuffle and take from beginning as val
-            random.Random(self.seed).shuffle(scenario_b_tracks)
-            val_tracks = scenario_b_tracks[:val_size]
-            
+            print("⚠️ Creating new split (Taking Val from all tracks)...")
+
+            # Calculate validation size from ALL tracks
+            val_size = max(1, int(len(all_tracks) * (1 - split_ratio)))
+
+            # Shuffle all tracks and take validation from the beginning
+            shuffled_tracks = all_tracks.copy()
+            random.Random(self.seed).shuffle(shuffled_tracks)
+            val_tracks = shuffled_tracks[:val_size]
+
             # Train = (All) - (Val)
             val_set = set(val_tracks)
             train_tracks = [t for t in all_tracks if t not in val_set]
@@ -216,9 +210,14 @@ class MultiFrameDataset(Dataset):
                 track_id = os.path.basename(track_path)
                 plate_layout = annotation.get('plate_layout', 'Unknown')
 
-                # Load exactly 5 frames per track (lr-001.png to lr-005.png)
+                # Load exactly 5 frames per track (lr-001.png/.jpg to lr-005.png/.jpg)
                 lr_files = sorted(glob.glob(os.path.join(track_path, "lr-*.png")))
+                lr_files += sorted(glob.glob(os.path.join(track_path, "lr-*.jpg")))
+                lr_files = sorted(lr_files)  # Resort after combining
+
                 hr_files = sorted(glob.glob(os.path.join(track_path, "hr-*.png")))
+                hr_files += sorted(glob.glob(os.path.join(track_path, "hr-*.jpg")))
+                hr_files = sorted(hr_files)  # Resort after combining
 
                 if len(lr_files) != 5:
                     continue  # Skip tracks with missing frames
@@ -254,8 +253,10 @@ class MultiFrameDataset(Dataset):
         for track_path in tqdm(tracks, desc="Indexing test"):
             track_id = os.path.basename(track_path)
 
-            # Load exactly 5 LR frames (lr-001.png to lr-005.png)
+            # Load exactly 5 LR frames (lr-001.png/.jpg to lr-005.png/.jpg)
             lr_files = sorted(glob.glob(os.path.join(track_path, "lr-*.png")))
+            lr_files += sorted(glob.glob(os.path.join(track_path, "lr-*.jpg")))
+            lr_files = sorted(lr_files)  # Resort after combining
 
             if len(lr_files) == 5:
                 self.samples.append({

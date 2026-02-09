@@ -19,13 +19,13 @@ class Config:
     TEST_DATA_ROOT: str = "data/public_test"
     VAL_SPLIT_FILE: str = "data/val_tracks.json"
     SUBMISSION_FILE: str = "submission.txt"
-    
+
     IMG_HEIGHT: int = 32
     IMG_WIDTH: int = 128
-    
+
     # Character set
     CHARS: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    
+
     # Training hyperparameters
     BATCH_SIZE: int = 64
     LEARNING_RATE: float = 5e-4
@@ -34,7 +34,7 @@ class Config:
     NUM_WORKERS: int = 10
     WEIGHT_DECAY: float = 1e-4
     GRAD_CLIP: float = 5.0
-    SPLIT_RATIO: float = 0.9
+    SPLIT_RATIO: float = 0.7  # 70% train, 30% validation
     USE_CUDNN_BENCHMARK: bool = False
     
     # ResTranOCR model hyperparameters
