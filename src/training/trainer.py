@@ -173,7 +173,7 @@ class Trainer:
             
             with autocast('cuda'):
                 preds = self.model(images)
-                preds_permuted = preds.permute(1, 0, 2)
+                preds_permuted = preds.float().permute(1, 0, 2)
                 input_lengths = torch.full(
                     size=(images.size(0),),
                     fill_value=preds.size(1),
@@ -238,7 +238,7 @@ class Trainer:
                     dtype=torch.long
                 )
                 loss = self.criterion(
-                    preds.permute(1, 0, 2),
+                    preds.float().permute(1, 0, 2),
                     targets,
                     input_lengths,
                     target_lengths
